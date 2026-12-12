@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { Footer } from "./components/Footer";
+import { LinkIcon } from "./components/LinkIcon";
 import { Logo } from "./components/Logo";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -9,11 +10,11 @@ import { ModelPage } from "./pages/ModelPage";
 import { WelcomePage } from "./pages/WelcomePage";
 
 const PAGES = {
-  "#/dashboard": { title: "Dashboard", page: DashboardPage },
-  "#/market": { title: "When to book", page: MarketPage },
-  "#/model": { title: "Model", page: ModelPage },
-};
-const LINKS = Object.entries(PAGES).map(([address, { title }]) => ({ address, title }));
+  "#/dashboard": { title: "Dashboard", icon: "dashboard", page: DashboardPage },
+  "#/market": { title: "When to book", icon: "calendar", page: MarketPage },
+  "#/model": { title: "Model", icon: "model", page: ModelPage },
+} as const;
+const LINKS = Object.entries(PAGES).map(([address, { title, icon }]) => ({ address, title, icon }));
 
 function subscribe(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -34,15 +35,23 @@ export function App() {
   return (
     <>
       <header>
-        <a className="name" href="#/"><Logo />Flight Price Predictor</a>
+        <a className="name" href="#/">
+          <Logo />
+          Flight Price Predictor
+        </a>
         <nav aria-label="Main">
-          {LINKS.map(({ address, title }) => (
-            <a key={address} href={address} aria-current={address === hash ? "page" : undefined}>{title}</a>
+          {LINKS.map(({ address, title, icon }) => (
+            <a key={address} href={address} className="with-icon" aria-current={address === hash ? "page" : undefined}>
+              <LinkIcon kind={icon} />
+              {title}
+            </a>
           ))}
         </nav>
         <ThemeSwitch />
       </header>
-      <main><Page /></main>
+      <main>
+        <Page />
+      </main>
       <Footer pages={LINKS} />
     </>
   );

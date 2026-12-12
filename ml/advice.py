@@ -3,8 +3,8 @@
 import numpy as np
 import pandas as pd
 
-from ml.analysis import FLIGHT, SAME, week_later
-from ml.data import CHECKS
+from ml.analysis import SAME, week_later
+from ml.data import CHECKS, FLIGHT
 from ml.model import FareModel
 
 # How far a fare is from the estimate, on a logarithmic scale: level 0 is unusually cheap, level 8 unusually dear.
@@ -12,6 +12,7 @@ LEVELS = [-0.5, -0.3, -0.15, -0.05, 0.05, 0.15, 0.3, 0.5]
 # The advice is to book if a rise is this much more likely than a fall.
 CLEAR = 0.3
 CAUTION = 200
+OUTCOMES = ["lower", "higher"]
 
 
 def pairs(table: pd.DataFrame, model: FareModel) -> pd.DataFrame:
@@ -30,24 +31,21 @@ def pairs(table: pd.DataFrame, model: FareModel) -> pd.DataFrame:
     )
 
 
+def cautious(groups: pd.DataFrame, usual: pd.DataFrame | pd.Series) -> pd.DataFrame:
+    """The share of each outcome in each group, moved towards the usual one where a group has few fares."""
+    size = groups[("lower", "size")]
+    return pd.DataFrame(
+        {name: (groups[(name, "mean")] * size + usual[name] * CAUTION) / (size + CAUTION) for name in OUTCOMES}
+    )
+
+
 class Advice:
     def __init__(self, rows: pd.DataFrame):
-        outcomes = ["lower", "higher"]
-        every = rows[outcomes].mean()
-        common = rows.groupby(["check", "level"])[outcomes].agg(["mean", "size"])
-        size = common[("lower", "size")]
-        self.common = pd.DataFrame(
-            {name: (common[(name, "mean")] * size + every[name] * CAUTION) / (size + CAUTION) for name in outcomes}
-        )
-        own = rows.groupby(["airline", "check", "level"], observed=True)[outcomes].agg(["mean", "size"])
-        size = own[("lower", "size")]
-        fallback = self.common.reindex(own.index.droplevel("airline"))
-        self.own = pd.DataFrame(
-            {
-                name: (own[(name, "mean")] * size + fallback[name].to_numpy() * CAUTION) / (size + CAUTION)
-                for name in outcomes
-            }
-        )
+        common = rows.groupby(["check", "level"])[OUTCOMES].agg(["mean", "size"])
+        self.common = cautious(common, rows[OUTCOMES].mean())
+        own = rows.groupby(["airline", "check", "level"], observed=True)[OUTCOMES].agg(["mean", "size"])
+        usual = self.common.reindex(own.index.droplevel("airline")).set_axis(own.index)
+        self.own = cautious(own, usual)
 
     def chances(self, rows: pd.DataFrame) -> pd.DataFrame:
         """How likely a lower and a higher fare a week later are, for each row."""

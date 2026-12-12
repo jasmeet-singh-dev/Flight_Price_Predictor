@@ -13,6 +13,7 @@ from ml.model import SERVICE, FareModel, look_up
 
 # The two models from scikit-learn learn from this many random fares, which is what fits in 8 GB of memory.
 SAMPLE = 3_000_000
+NUMBERS = ["check", "month", "weekday", "time", "christmas", "holiday_here", "holiday_there"]
 Predictor = Callable[[pd.DataFrame], np.ndarray]
 
 
@@ -61,14 +62,14 @@ def boosting(train: pd.DataFrame) -> Predictor:
 
     def features(table: pd.DataFrame) -> np.ndarray:
         codes = [table[name].cat.codes for name in ("airline", "origin", "destination")]
-        numbers = [table[name] for name in ("check", "month", "weekday", "time", "christmas")]
+        numbers = [table[name] for name in NUMBERS]
         return np.column_stack([look_up(route, table), look_up(service, table), *codes, *numbers]).astype(
             "float32"
         )
 
     part = sample(train)
     model = HistGradientBoostingRegressor(
-        loss="absolute_error", max_iter=400, learning_rate=0.15, max_leaf_nodes=127,
+        loss="absolute_error", max_iter=400, learning_rate=0.1, max_leaf_nodes=511, min_samples_leaf=500,
         categorical_features=[2, 3, 4], early_stopping=False, random_state=0,
     )  # fmt: skip
     model.fit(features(part), np.log(part.price))

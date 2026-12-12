@@ -8,9 +8,11 @@ export function RouteMap() {
   useEffect(() => {
     let stop: (() => void) | undefined;
     let left = false;
-    import("../scenes/routes").then(({ show }) => {
-      if (!left && box.current) stop = show(box.current);
-    }).catch(() => setFailed(true));
+    import("../scenes/routes")
+      .then(({ show }) => {
+        if (!left && box.current) stop = show(box.current);
+      })
+      .catch(() => setFailed(true));
     return () => {
       left = true;
       stop?.();
@@ -18,5 +20,12 @@ export function RouteMap() {
   }, []);
 
   if (failed) return null;
-  return <div ref={box} className="route-map" role="img" aria-label="Map of the European airports in the data, with planes on some of the routes" />;
+  return (
+    <div
+      ref={box}
+      className="route-map"
+      role="img"
+      aria-label="Map of the European airports in the data, with planes on some of the routes"
+    />
+  );
 }

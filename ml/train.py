@@ -4,6 +4,7 @@ python -m ml.train
 """
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -12,12 +13,13 @@ import pandas as pd
 from ml import advice, analysis
 from ml.compare import MODELS, errors
 from ml.data import CHECKS, CHRISTMAS, PAGE, load
+from ml.holidays import AIRPORTS, free_days
 from ml.model import SERVICE, FareModel, fit_spreads, look_up, price_range
 
 ROOT = Path(__file__).parent.parent
 REPORT = ROOT / "src" / "data" / "report.json"
 FARES = ROOT / "public" / "fares"
-AIRPORTS = json.loads((Path(__file__).parent / "airports.json").read_text())
+HOLIDAYS = ROOT / "public" / "holidays.json"
 CHOSEN = "Fare steps"
 # The models are chosen on prices seen in these months, and tested once on the prices seen after them.
 CHOICE, TEST = pd.Timestamp("2026-02-01"), pd.Timestamp("2026-05-01")
@@ -71,11 +73,13 @@ def thousandths(values) -> list[int | None]:
 
 
 def service_files(model: FareModel, table: pd.DataFrame, spreads: dict[str, float]) -> dict[str, dict]:
-    """What the website needs to estimate any flight, by origin. `null`: the airline did not fly then."""
+    """What the website needs to estimate any flight, by origin: the adjustments of each airline on each route, and
+    those that an airline has in common on all its routes. `null`: the airline did not fly then."""
     services = table.groupby(SERVICE, observed=True).agg(last=("departs", "max")).reset_index()
     services["flights"] = table.groupby(SERVICE, observed=True)[["flight", "departs"]].apply(
         lambda group: len(group.drop_duplicates())
     ).to_numpy()  # fmt: skip
+    services["co2"] = table.groupby(SERVICE, observed=True).co2.median().to_numpy()
     services = services[(services.flights >= FLIGHTS) & (services["last"] >= STILL_FLOWN)]
 
     def step(name: str, column: str, values) -> np.ndarray:
@@ -96,20 +100,46 @@ def service_files(model: FareModel, table: pd.DataFrame, spreads: dict[str, floa
     parts = {}
     for name, values in (("weekday", range(7)), ("time", range(8))):
         parts[name] = np.where(flown(name, values), step(name, name, values), np.nan)
+    airlines = services[["airline"]].drop_duplicates()
+    weeks = airlines.merge(
+        pd.MultiIndex.from_product([range(7), CHECKS], names=["weekday", "check"]).to_frame(), how="cross"
+    )
+    weeks = look_up(model.steps["weekday and days"], weeks).reshape(len(airlines), 7, -1)
+    weeks = dict(zip(airlines.airline, weeks, strict=True))
+    hours = services[SERVICE].merge(
+        pd.MultiIndex.from_product([range(7), range(8)], names=["weekday", "time"]).to_frame(), how="cross"
+    )
+    hours = look_up(model.steps["weekday and time"], hours).reshape(len(services), 7, -1)
 
     files: dict[str, dict] = {}
     for i, row in enumerate(services.itertuples()):
-        files.setdefault(row.origin, {}).setdefault(row.destination, {})[row.airline] = {
+        file = files.setdefault(row.origin, {"airlines": {}, "routes": {}})
+        file["airlines"][row.airline] = {"weekday_days": [thousandths(days) for days in weeks[row.airline]]}
+        file["routes"].setdefault(row.destination, {})[row.airline] = {
             "base": round(float(base[i]) * 1000),
             "days": thousandths(days[i]),
             "christmas": thousandths(christmas[i]),
             "month": thousandths(months[i]),
             "weekday": thousandths(parts["weekday"][i]),
             "time": thousandths(parts["time"][i]),
+            "weekday_time": [thousandths(times) for times in hours[i]],
+            "co2": None if pd.isna(row.co2) else round(row.co2),
             "spread": round(spreads.get(row.airline, spreads[""]) * 1000),
             "flights": row.flights,
         }
     return files
+
+
+def holiday_file(model: FareModel, airports: list[str]) -> dict:
+    """The holidays of each airport, and what they add to a fare: one row for each part at the origin."""
+    grid = pd.MultiIndex.from_product([range(4), range(4)], names=["holiday_here", "holiday_there"])
+    effects = model.steps["holidays"].reindex(grid).fillna(0).to_numpy().reshape(4, 4)
+    places = {code: AIRPORTS[code][3] for code in airports}
+    return {
+        "effects": [thousandths(row) for row in effects],
+        "places": places,
+        "days": {place: [f"{day:%Y-%m-%d}" for day in free_days(place)] for place in sorted(set(places.values()))},
+    }
 
 
 def book_or_wait(table: pd.DataFrame) -> dict:
@@ -146,12 +176,31 @@ def findings(table: pd.DataFrame) -> dict:
             for name, rows in waiting[waiting.n >= analysis.ENOUGH].groupby("airline")
         },
     }
+    changes = analysis.price_changes(flights, prices)
+    result["changes"] = changes[changes.n >= 1000][["changed", "spread"]].round(3).T.to_dict()
+    result["lowest"] = analysis.lowest_price_window(prices)
     del flights, prices
     for detail in ("weekday", "month", "time"):
         result[detail] = analysis.by_detail(table, detail).ratio.round(4).tolist()
     result["search"] = analysis.by_search_day(table).ratio.round(4).tolist()
     years = analysis.year_on_year(table).ratio
     return result | {"year": {"ratio": round(float(years.median()), 3), "services": len(years)}}
+
+
+def goals(report: dict) -> list[dict]:
+    """The goals that were set before the test, and what it showed."""
+    chosen = next(row for row in report["test"]["models"] if row["model"] == CHOSEN)
+    advice_test = report["advice"]["test"]
+    results = {
+        "Typical error": (chosen["typical"], 0, 0.2),
+        "Fares inside the range": (report["test"]["inside"], 0.78, 0.82),
+        'Higher fare after "book now"': (advice_test["book_higher"], 0.65, 1),
+        'Lower fare after "book now"': (advice_test["book_lower"], 0, 0.1),
+    }
+    return [
+        {"name": name, "result": result, "from": low, "to": high, "met": low <= result <= high}
+        for name, (result, low, high) in results.items()
+    ]
 
 
 def problems(report: dict) -> list[str]:
@@ -171,10 +220,14 @@ def problems(report: dict) -> list[str]:
 
 def examples(model: FareModel, table: pd.DataFrame, files: dict[str, dict]) -> list[dict]:
     """Some estimates of the model itself. A test checks that the website and the API give the same ones."""
-    rows = pd.concat([table[table.christmas == 1].sample(50, random_state=0), table.sample(4000, random_state=0)])
-    offered = [r.airline in files.get(r.origin, {}).get(r.destination, {}) for r in rows.itertuples()]
+    special = table[(table.christmas == 1) | (table.holiday_here == 2)]
+    rows = pd.concat([special.sample(50, random_state=0), table.sample(4000, random_state=0)])
+    offered = [
+        r.airline in files.get(r.origin, {"routes": {}})["routes"].get(r.destination, {})
+        for r in rows.itertuples()
+    ]
     rows = rows[offered].drop_duplicates("origin").head(12)
-    columns = [*SERVICE, "check", "christmas", "month", "weekday", "time"]
+    columns = [*SERVICE, "check", "christmas", "holiday_here", "holiday_there", "month", "weekday", "time"]
     return rows[columns].assign(price=model.predict(rows).astype(float).round(2)).to_dict("records")
 
 
@@ -199,6 +252,7 @@ def main() -> None:
     tested, estimate = judge(table[table.seen < TEST], test)
     report["choice"] = choice
     report["test"] = {"models": tested, **test_report(test, estimate, spreads)}
+    report["goals"] = goals(report)
     if found := problems(report):
         raise SystemExit("Not published: " + "; ".join(found))
     del later, test
@@ -207,17 +261,25 @@ def main() -> None:
     model = FareModel.fit(table)
     files = service_files(model, table, spreads)
     report["examples"] = examples(model, table, files)
-    used = sorted(set(files) | {d for routes in files.values() for d in routes})
-    report["airports"] = {code: AIRPORTS[code] for code in used}
-    report["origins"] = {origin: sorted(files[origin]) for origin in sorted(files)}
-    report["offered"] = sum(len(routes) for routes in files.values())
+    used = sorted(set(files) | {d for file in files.values() for d in file["routes"]})
+    report["airports"] = {code: AIRPORTS[code][:3] for code in used}
+    report["origins"] = {origin: sorted(files[origin]["routes"]) for origin in sorted(files)}
+    report["offered"] = sum(len(file["routes"]) for file in files.values())
 
     FARES.mkdir(parents=True, exist_ok=True)
     for old in FARES.glob("*.json"):
         old.unlink()
-    for origin, routes in files.items():
-        text = json.dumps(dict(sorted(routes.items())), ensure_ascii=False, separators=(",", ":"))
+    for origin, file in files.items():
+        text = json.dumps(
+            {part: dict(sorted(entries.items())) for part, entries in file.items()},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
         (FARES / f"{origin}.json").write_text(text + "\n")
+    holidays = holiday_file(model, used)
+    HOLIDAYS.write_text(json.dumps(holidays, separators=(",", ":")) + "\n")
+    # Before, on and after a holiday at the origin, when there is none at the destination.
+    report["findings"]["holidays"] = [round(math.exp(row[0] / 1000), 3) for row in holidays["effects"][1:]]
     REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
     print(f"The range held {report['test']['inside']:.0%} of the test prices. Wrote {len(files)} origins.")
 

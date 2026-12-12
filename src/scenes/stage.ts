@@ -1,7 +1,7 @@
 import { Color, type Mesh, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
 /** What every 3D scene needs: a canvas that fills its box, theme colours, and drawing only while it can be seen. */
-export function createStage(box: HTMLElement, fov = 34) {
+export function createStage(box: HTMLElement, fov: number) {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
   const canvas = renderer.domElement;
   canvas.setAttribute("aria-hidden", "true");
@@ -29,7 +29,9 @@ export function createStage(box: HTMLElement, fov = 34) {
   sizes.observe(box);
 
   return {
-    scene, camera, color,
+    scene,
+    camera,
+    color,
     still: matchMedia("(prefers-reduced-motion: reduce)").matches,
     /** Runs now and after every change between light and dark. */
     onTheme(apply: () => void) {
@@ -38,17 +40,19 @@ export function createStage(box: HTMLElement, fov = 34) {
       theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
       cleanups.push(() => theme.disconnect());
     },
-    /** `draw` gets the seconds since the last picture, at most a tenth, so nothing jumps after a pause. */
-    start(draw: (seconds: number, total: number) => void) {
-      let last = 0, total = 0;
+    /** `draw` gets the seconds so far. A picture adds at most a tenth, so nothing jumps after a pause. */
+    start(draw: (seconds: number) => void) {
+      let last = 0;
+      let total = 0;
       const loop = (now: number) => {
-        const seconds = Math.min((now - last) / 1000, 0.1);
+        total += Math.min((now - last) / 1000, 0.1);
         last = now;
-        total += seconds;
-        draw(seconds, total);
+        draw(total);
         renderer.render(scene, camera);
       };
-      const visible = new IntersectionObserver(([entry]) => renderer.setAnimationLoop(entry!.isIntersecting ? loop : null));
+      const visible = new IntersectionObserver(([entry]) =>
+        renderer.setAnimationLoop(entry!.isIntersecting ? loop : null),
+      );
       visible.observe(box);
       cleanups.push(() => visible.disconnect());
     },

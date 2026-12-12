@@ -12,6 +12,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from ml.holidays import holiday_parts
+
 PAGE = "https://www.kaggle.com/datasets/daniilchuhai/flights-test"
 URL = "https://www.kaggle.com/api/v1/datasets/download/daniilchuhai/flights-test"
 FILE = "flights_clean.parquet"
@@ -25,8 +27,11 @@ CHECKS.sort()
 # New Year's Eve, the way back.
 CHRISTMAS = [(1219, 1223), (1224, 1225), (1226, 1230), (1231, 1231), (101, 105)]
 NAMES = {"src": "origin", "dst": "destination", "airline_name": "airline", "flight_number": "flight"}
-COLUMNS = [*NAMES, "departure_date", "price_datetime", "departure_datetime", "price", "days_to_departure"]
+COLUMNS = [
+    *NAMES, "departure_date", "price_datetime", "departure_datetime", "price", "days_to_departure", "emissions",
+]  # fmt: skip
 CATEGORIES = ["origin", "destination", "airline", "flight"]
+FLIGHT = [*CATEGORIES, "departs"]
 
 
 def nearest_check(days: pd.Series) -> np.ndarray:
@@ -58,8 +63,16 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
             # Blocks of three hours: 0 is midnight to 3:00.
             "time": (leaves.hour // 3).astype("int8"),
             "price": table.price.astype("float32"),
+            "co2": (table.emissions / 1000).astype("float32"),  # kg for one passenger
         }
     )
+
+
+def without_repeats(fares: pd.DataFrame) -> pd.DataFrame:
+    """The last price of a flight on each day, as some days it was checked twice. Needs rows in order of time."""
+    flight = fares.groupby(FLIGHT, observed=True, sort=False).ngroup().to_numpy("int64")
+    day = fares.seen.to_numpy().astype("datetime64[D]").astype("int64")
+    return fares[~pd.Series(flight * 100_000 + day).duplicated(keep="last").to_numpy()].reset_index(drop=True)
 
 
 def download() -> Path:
@@ -82,9 +95,9 @@ def download() -> Path:
     return path
 
 
-def load() -> pd.DataFrame:
-    """All fares. The first call takes a minute, later ones read the small copy."""
-    small = CACHE / "fares.parquet"
+def load(repeats: bool = False) -> pd.DataFrame:
+    """All fares, by default without repeated checks. The first call takes minutes, later ones a moment."""
+    small = CACHE / "fares-2.parquet"
     if not small.exists():
         source = pq.ParquetFile(download())
         part, writer = small.with_suffix(".part"), None
@@ -102,4 +115,7 @@ def load() -> pd.DataFrame:
         column = pc.cast(table[name].unify_dictionaries(), pa.dictionary(pa.int32(), pa.string()))
         table = table.set_column(table.schema.get_field_index(name), name, column)
     fares = table.to_pandas(self_destruct=True, split_blocks=True)
-    return fares.assign(christmas=christmas(fares.departs))
+    fares["christmas"] = christmas(fares.departs)
+    fares["holiday_here"] = holiday_parts(fares.origin, fares.departs)
+    fares["holiday_there"] = holiday_parts(fares.destination, fares.departs)
+    return fares if repeats else without_repeats(fares)

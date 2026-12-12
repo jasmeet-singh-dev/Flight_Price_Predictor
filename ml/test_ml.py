@@ -6,7 +6,8 @@ import pandas as pd
 import pytest
 
 from ml import advice, analysis, compare, data, train
-from ml.model import FareModel, fit_spreads, look_up, price_range
+from ml.holidays import holiday_part, holiday_parts
+from ml.model import FareModel, fit_spreads, look_up, price_range, weighted_median
 
 ROOT = Path(__file__).parent.parent
 REPORT = json.loads((ROOT / "src" / "data" / "report.json").read_text())
@@ -16,7 +17,7 @@ def raw(**change) -> pd.DataFrame:
     row = {
         "src": "FRA", "dst": "LHR", "airline_name": "Lufthansa", "flight_number": "LH900",
         "departure_date": "2026-03-01", "departure_datetime": "2026-03-01 08:59",
-        "price_datetime": "2026-02-19 23:30", "price": 120.5, "days_to_departure": 10,
+        "price_datetime": "2026-02-19 23:30", "price": 120.5, "days_to_departure": 10, "emissions": 98_500.0,
     } | change  # fmt: skip
     dates = ["departure_date", "departure_datetime", "price_datetime"]
     return pd.DataFrame([row]).astype(dict.fromkeys(dates, "datetime64[ns]"))
@@ -41,6 +42,9 @@ def fares(flights_a_day: int = 2, days: int = 120) -> pd.DataFrame:
     ]  # fmt: skip
     table = pd.DataFrame(rows).astype({name: "category" for name in data.CATEGORIES})
     table["christmas"] = data.christmas(table.departs)
+    table["holiday_here"] = holiday_parts(table.origin, table.departs)
+    table["holiday_there"] = holiday_parts(table.destination, table.departs)
+    table["co2"] = np.float32(90)
     return table.astype({name: "int8" for name in ("check", "month", "weekday", "time")} | {"price": "float32"})
 
 
@@ -56,6 +60,7 @@ def test_check_days_are_in_order_without_repeats():
 def test_clean_reads_the_parts_of_the_date():
     row = data.clean(raw()).iloc[0]
     assert (row.month, row.weekday, row.time, row.check) == (3, 6, 2, 10)
+    assert row.co2 == 98.5
     assert str(row.departs.date()) == "2026-03-01" and str(row.seen.date()) == "2026-02-19"
 
 
@@ -73,6 +78,44 @@ def test_christmas_season_has_five_parts():
     assert data.christmas(days).tolist() == [0, 1, 2, 3, 4, 5, 0]
 
 
+def test_holidays_depend_on_the_region_of_the_airport():
+    # Corpus Christi, 4 June 2026, is a holiday in Frankfurt and not in London.
+    days = pd.date_range("2026-06-01", "2026-06-08")
+    assert holiday_part("FRA", days).tolist() == [0, 1, 1, 2, 3, 3, 3, 0]
+    assert holiday_part("LHR", days).tolist() == [0] * 8
+
+
+def test_keeps_the_last_of_two_checks_on_one_day():
+    rows = pd.concat([data.clean(raw(price=price)) for price in (100, 120)] + [data.clean(raw(flight_number="X"))])
+    kept = data.without_repeats(rows.reset_index(drop=True))
+    assert kept.price.tolist() == [120, 120.5]
+
+
+def test_weighted_median_follows_the_weight():
+    values, group = np.array([1, 2, 9, 5], "float32"), np.array([0, 0, 0, 1])
+    assert weighted_median(values, group, np.ones(4), 2)[0].tolist() == [2, 5]
+    assert weighted_median(values, group, np.array([1, 1, 5, 1]), 2)[0].tolist() == [9, 5]
+
+
+def test_finds_prices_that_jump_for_one_check():
+    prices = np.full((3, len(data.CHECKS)), 100, "float32")
+    prices[0, 10] = 200  # back at the next check
+    prices[1, 10:] = 200  # stays
+    assert analysis.spikes(prices) == 1
+
+
+def test_price_changes_and_lowest_price():
+    prices = np.full((2, len(data.CHECKS)), 100, "float32")
+    prices[0, data.CHECKS > 60] = 50
+    flights = pd.DataFrame({"airline": ["Steps", "Calm"]})
+    changes = analysis.price_changes(flights, prices)
+    assert changes.loc["Calm", "changed"] == 0 and changes.loc["Steps", "spread"] == 2
+    assert changes.loc["Steps", "changed"] == pytest.approx(1 / (len(data.CHECKS) - 1))
+    assert analysis.lowest_price_window(prices) == {
+        "1 to 7": 0.5, "8 to 14": 0.5, "15 to 30": 0.5, "31 to 60": 0.5, "61 to 87": 1,
+    }  # fmt: skip
+
+
 def test_model_finds_the_patterns_behind_the_fares(table):
     model = FareModel.fit(table)
     assert np.median(np.abs(model.predict(table) / table.price - 1)) < 0.05
@@ -83,7 +126,8 @@ def test_model_finds_the_patterns_behind_the_fares(table):
 def test_unknown_groups_change_nothing(table):
     model = FareModel.fit(table[table.airline == "Cheap"])
     row = table[table.airline == "Dear"].head(1)
-    expected = np.exp(model.start + look_up(model.steps["route"], row) + look_up(model.steps["month"], row))
+    shared = sum(look_up(model.steps[name], row) for name in ("route", "holidays", "month"))
+    expected = np.exp(model.start + shared)
     assert model.predict(row) == pytest.approx(expected)
 
 

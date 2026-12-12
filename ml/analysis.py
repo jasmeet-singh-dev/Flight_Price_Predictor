@@ -3,14 +3,16 @@
 import numpy as np
 import pandas as pd
 
-from ml.data import CHECKS
+from ml.data import CHECKS, FLIGHT
 from ml.model import SERVICE
 
 # Groups with fewer price checks are left out of comparisons.
 ENOUGH = 200
 # Prices that differ by less than this count as the same.
 SAME = 0.05
-FLIGHT = [*SERVICE, "flight", "departs"]
+# Flights with fewer checks than this say little about how their price moves.
+OFTEN = 20
+WINDOWS = {"1 to 7": (1, 7), "8 to 14": (8, 14), "15 to 30": (15, 30), "31 to 60": (31, 60), "61 to 87": (61, 87)}
 
 
 def week_later(check: int) -> int | None:
@@ -64,6 +66,48 @@ def after_waiting(flights: pd.DataFrame, prices: np.ndarray) -> pd.DataFrame:
         found.loc["All"] = total | {"change": change.median(), "n": len(change)}
         rows.append(found.assign(check=days).rename_axis("airline").reset_index())
     return pd.concat(rows, ignore_index=True)
+
+
+def price_changes(flights: pd.DataFrame, prices: np.ndarray) -> pd.DataFrame:
+    """How jumpy prices are: the share of checks with a price more than 1% away from the check before, and how many
+    times the lowest price of a flight its highest is."""
+    often = (~np.isnan(prices)).sum(axis=1) >= OFTEN
+    airline, prices = flights.airline[often].astype(str).to_numpy(), prices[often]
+    changed, pairs, before = (np.zeros(len(prices), "float32") for _ in range(3))
+    before[:] = np.nan
+    for price in prices.T[::-1]:
+        both = ~np.isnan(price) & ~np.isnan(before)
+        pairs += both
+        changed[both] += np.abs(price[both] / before[both] - 1) > 0.01
+        before = np.where(np.isnan(price), before, price)
+    rows = pd.DataFrame({"airline": airline, "changed": changed, "pairs": pairs})
+    rows["spread"] = np.nanmax(prices, axis=1) / np.nanmin(prices, axis=1)
+    every = pd.concat([rows, rows.assign(airline="All")]).groupby("airline")
+    found = every[["changed", "pairs"]].sum()
+    return pd.DataFrame(
+        {"changed": found.changed / found.pairs, "spread": every.spread.median(), "n": every.size()}
+    )
+
+
+def spikes(prices: np.ndarray) -> int:
+    """Prices that jump away and are back at the next check. A jump is 25% or more, and five times as far from the
+    middle price of the flight as its prices usually are (median absolute deviation)."""
+    logs = np.log(prices[(~np.isnan(prices)).sum(axis=1) >= 3])
+    usual = 1.4826 * np.nanmedian(np.abs(logs - np.nanmedian(logs, axis=1)[:, None]), axis=1)
+    before, here, after = logs[:, 2:], logs[:, 1:-1], logs[:, :-2]
+    jump = np.abs(here - (before + after) / 2)
+    back = np.abs(before - after) < SAME
+    return int((back & (jump > np.maximum(5 * np.maximum(usual, SAME), 0.25)[:, None])).sum())
+
+
+def lowest_price_window(prices: np.ndarray) -> dict[str, float]:
+    """The share of flights whose lowest price (within 1%) was available in each part of the sale.
+
+    The parts add up to more than 1, because the lowest price can last."""
+    prices = prices[(~np.isnan(prices)).sum(axis=1) >= OFTEN]
+    lowest = np.nanmin(prices, axis=1)[:, None] * 1.01
+    days = {name: (first <= CHECKS) & (last >= CHECKS) for name, (first, last) in WINDOWS.items()}
+    return {name: float((prices[:, part] <= lowest).any(axis=1).mean()) for name, part in days.items()}
 
 
 def difference(table: pd.DataFrame, left: np.ndarray, of: str) -> pd.DataFrame:
