@@ -1,0 +1,4 @@
+-r ../ml/requirements.txt
+matplotlib==3.11.2
+nbconvert==7.18.0
+ipykernel==7.4.0

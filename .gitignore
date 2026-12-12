@@ -1,0 +1,32 @@
+# Private: plans, reviews, notes and secrets
+PLAN*.md
+AUDIT*.md
+TODO*.md
+NOTES*.md
+/notes/
+/private/
+.env*
+!.env.example
+*.pem
+*.key
+
+# Personal settings of editors and tools
+.vscode/
+.idea/
+
+# Generated
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+ml/.cache/
+*.log
+
+# Operating system
+.DS_Store
+desktop.ini
+Thumbs.db
