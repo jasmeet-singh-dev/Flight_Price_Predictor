@@ -1,5 +1,9 @@
-import { CatmullRomCurve3, Group, InstancedMesh, Line, LineBasicMaterial, MeshBasicMaterial, Object3D, SphereGeometry, Vector3 } from "three";
+import {
+  CatmullRomCurve3, DoubleSide, ExtrudeGeometry, Group, InstancedMesh, Line, LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, Object3D, Shape,
+  SphereGeometry, Vector2, Vector3,
+} from "three";
 
+import europeanLand from "../data/europe.json";
 import report from "../data/report.json";
 import { geometryOf } from "./shapes";
 import { createStage } from "./stage";
@@ -9,11 +13,16 @@ const origins = report.origins as Record<string, string[]>;
 /** Cities with a name on the map; more would overlap. */
 const NAMED = ["LIS", "MAD", "DUB", "LHR", "FRA", "CPH", "HEL", "WAW", "ATH", "OTP"];
 const PER_AIRPORT = 3;
+const LAND_HEIGHT = 0.07;
+/** A paper plane that flies towards +z: two wings, and the fold between them. */
+const PLANE = [0, 0, 0.07, -0.045, 0.012, -0.04, 0, 0, -0.025, 0, 0, 0.07, 0.045, 0.012, -0.04, 0, 0, -0.025, 0, 0, 0.07, 0, 0, -0.03, 0, -0.022, -0.035];
 
 /** A flat map of Europe, 1 unit for 10 degrees of latitude. The longitude is squeezed as at 50° north. */
+const flat = (longitude: number, latitude: number) => new Vector2((longitude - 9) * 0.064, (latitude - 50) * 0.1);
 const place = (code: string) => {
   const [, latitude, longitude] = airports[code]!;
-  return new Vector3((longitude - 9) * 0.064, 0, -(latitude - 50) * 0.1);
+  const { x, y } = flat(longitude, latitude);
+  return new Vector3(x, 0, -y);
 };
 
 export function show(box: HTMLElement): () => void {
@@ -21,6 +30,14 @@ export function show(box: HTMLElement): () => void {
   const { scene, camera, color } = stage;
   const map = new Group();
   scene.add(map);
+
+  const outlines = (europeanLand as [number, number][][]).map((points) => points.map(([longitude, latitude]) => flat(longitude, latitude)));
+  const ground = new MeshBasicMaterial(), sides = new MeshBasicMaterial(), border = new LineBasicMaterial();
+  const land = new ExtrudeGeometry(outlines.map((points) => new Shape(points)), { depth: LAND_HEIGHT, bevelEnabled: false });
+  // Shapes are drawn upright. This lays them down, with the top just below the airports.
+  land.rotateX(-Math.PI / 2).translate(0, -LAND_HEIGHT - 0.004, 0);
+  map.add(new Mesh(land, [ground, sides]));
+  for (const points of outlines) map.add(new LineLoop(geometryOf(points.flatMap(({ x, y }) => [x, -0.002, -y])), border));
 
   const europe = Object.keys(airports).filter((code) => airports[code]![2] > -15);
   const pins = new InstancedMesh(new SphereGeometry(0.028, 16, 12), new MeshBasicMaterial(), europe.length);
@@ -37,7 +54,7 @@ export function show(box: HTMLElement): () => void {
     const to = (origins[from] ?? []).filter((code) => europe.includes(code));
     return to.filter((_, i) => i % Math.ceil(to.length / PER_AIRPORT) === 0).map((code) => [from, code] as const);
   });
-  const path = new LineBasicMaterial({ transparent: true, opacity: 0.35 });
+  const path = new LineBasicMaterial({ transparent: true, opacity: 0.45 });
   const flights = routes.map(([from, to], i) => {
     const start = place(from), end = place(to), middle = start.clone().lerp(end, 0.5);
     const distance = start.distanceTo(end);
@@ -46,7 +63,8 @@ export function show(box: HTMLElement): () => void {
     map.add(new Line(geometryOf(curve.getPoints(40).flatMap((p) => p.toArray())), path));
     return { curve, distance, delay: (i * 0.618) % 1 };
   });
-  const planes = new InstancedMesh(new SphereGeometry(0.022, 10, 8), new MeshBasicMaterial(), Math.ceil(flights.length / 2));
+  const planes = new InstancedMesh(geometryOf(PLANE), new MeshBasicMaterial({ side: DoubleSide }), Math.ceil(flights.length / 2));
+  planes.geometry.scale(0.75, 0.75, 0.75);
   planes.frustumCulled = false;
   map.add(planes);
 
@@ -59,6 +77,9 @@ export function show(box: HTMLElement): () => void {
   });
 
   stage.onTheme(() => {
+    ground.color.copy(color("land"));
+    sides.color.copy(color("land-side"));
+    border.color.copy(color("land-line"));
     pins.material.color.copy(color("text"));
     path.color.copy(color("accent"));
     planes.material.color.copy(color("warm"));
@@ -68,7 +89,9 @@ export function show(box: HTMLElement): () => void {
   stage.start((_, total) => {
     const time = stage.still ? 3 : total;
     flights.filter((_, i) => i % 2 === 0).forEach(({ curve, distance, delay }, i) => {
-      helper.position.copy(curve.getPointAt((time * 0.12 / Math.max(distance, 0.4) + delay) % 1));
+      const along = (time * 0.12 / Math.max(distance, 0.4) + delay) % 1;
+      helper.position.copy(curve.getPointAt(along));
+      helper.lookAt(curve.getTangentAt(along).add(helper.position));
       helper.updateMatrix();
       planes.setMatrixAt(i, helper.matrix);
     });

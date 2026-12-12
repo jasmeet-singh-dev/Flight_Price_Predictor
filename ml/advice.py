@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from ml.analysis import SAME
+from ml.analysis import FLIGHT, SAME, week_later
 from ml.data import CHECKS
 from ml.model import FareModel
 
@@ -12,13 +12,6 @@ LEVELS = [-0.5, -0.3, -0.15, -0.05, 0.05, 0.15, 0.3, 0.5]
 # The advice is to book if a rise is this much more likely than a fall.
 CLEAR = 0.3
 CAUTION = 200
-FLIGHT = ["origin", "destination", "airline", "flight", "departs"]
-
-
-def week_later(check: int) -> int | None:
-    """The check day about a week (6 to 8 days) closer to departure."""
-    later = [int(c) for c in CHECKS if 6 <= check - c <= 8]
-    return min(later, key=lambda c: abs(check - c - 7)) if later else None
 
 
 def pairs(table: pd.DataFrame, model: FareModel) -> pd.DataFrame:

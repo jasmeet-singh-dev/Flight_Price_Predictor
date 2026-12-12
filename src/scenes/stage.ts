@@ -1,4 +1,4 @@
-import { Color, PerspectiveCamera, Scene, WebGLRenderer } from "three";
+import { Color, type Mesh, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
 /** What every 3D scene needs: a canvas that fills its box, theme colours, and drawing only while it can be seen. */
 export function createStage(box: HTMLElement, fov = 34) {
@@ -29,7 +29,7 @@ export function createStage(box: HTMLElement, fov = 34) {
   sizes.observe(box);
 
   return {
-    scene, camera, renderer, canvas, color,
+    scene, camera, color,
     still: matchMedia("(prefers-reduced-motion: reduce)").matches,
     /** Runs now and after every change between light and dark. */
     onTheme(apply: () => void) {
@@ -52,20 +52,17 @@ export function createStage(box: HTMLElement, fov = 34) {
       visible.observe(box);
       cleanups.push(() => visible.disconnect());
     },
-    onStop: (cleanup: () => void) => void cleanups.push(cleanup),
     stop() {
       renderer.setAnimationLoop(null);
       sizes.disconnect();
       for (const cleanup of cleanups) cleanup();
       scene.traverse((thing) => {
-        const { geometry, material } = thing as unknown as { geometry?: { dispose(): void }; material?: { dispose(): void; map?: { dispose(): void } | null } };
+        const { geometry, material } = thing as Partial<Mesh>;
         geometry?.dispose();
-        material?.map?.dispose();
-        material?.dispose();
+        for (const one of [material ?? []].flat()) one.dispose();
       });
       renderer.dispose();
       box.replaceChildren();
     },
   };
 }
-export type Stage = ReturnType<typeof createStage>;

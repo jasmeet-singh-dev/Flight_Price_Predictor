@@ -124,7 +124,7 @@ def book_or_wait(table: pd.DataFrame) -> dict:
     common = rows.airline.value_counts()
     airlines = sorted(str(name) for name in common[common >= 5000].index)
     return {
-        "checks": [int(c) for c in CHECKS if advice.week_later(c) is not None],
+        "checks": [int(c) for c in CHECKS if analysis.week_later(c) is not None],
         "levels": advice.LEVELS,
         "clear": advice.CLEAR,
         "chances": {"All": published.table(None)} | {name: published.table(name) for name in airlines},

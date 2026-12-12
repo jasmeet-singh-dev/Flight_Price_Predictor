@@ -10,12 +10,18 @@ from ml.model import SERVICE
 ENOUGH = 200
 # Prices that differ by less than this count as the same.
 SAME = 0.05
+FLIGHT = [*SERVICE, "flight", "departs"]
+
+
+def week_later(check: int) -> int | None:
+    """The check day about a week (6 to 8 days) closer to departure."""
+    later = [int(c) for c in CHECKS if 6 <= check - c <= 8]
+    return min(later, key=lambda c: abs(check - c - 7)) if later else None
 
 
 def prices_by_flight(table: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
     """One row per flight and date, and its price on every check day. NaN if it was sold out or not checked."""
-    keys = ["origin", "destination", "airline", "flight", "departs"]
-    flights = table.groupby(keys, observed=True).ngroup().to_numpy("int32")
+    flights = table.groupby(FLIGHT, observed=True).ngroup().to_numpy("int32")
     prices = np.full((flights.max() + 1, len(CHECKS)), np.nan, dtype="float32")
     prices[flights, np.searchsorted(CHECKS, table.check)] = table.price
     first = np.unique(flights, return_index=True)[1]
@@ -40,10 +46,9 @@ def after_waiting(flights: pd.DataFrame, prices: np.ndarray) -> pd.DataFrame:
     """
     rows = []
     for i, days in enumerate(CHECKS):
-        later = [j for j in range(i) if 6 <= days - CHECKS[j] <= 8]
-        if not later:
+        if (later := week_later(days)) is None:
             continue
-        j = min(later, key=lambda j: abs(days - CHECKS[j] - 7))
+        j = np.searchsorted(CHECKS, later)
         change = pd.Series(prices[:, j] / prices[:, i] - 1).dropna()
         outcome = pd.DataFrame({"cheaper": change < -SAME, "dearer": change > SAME, "change": change})
         if change.empty:

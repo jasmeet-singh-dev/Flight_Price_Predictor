@@ -1,8 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 
+import { Footer } from "./components/Footer";
+import { Logo } from "./components/Logo";
 import { ThemeSwitch } from "./components/ThemeSwitch";
-import report from "./data/report.json";
-import { CODE } from "./lib/links";
 import { DashboardPage } from "./pages/DashboardPage";
 import { MarketPage } from "./pages/MarketPage";
 import { ModelPage } from "./pages/ModelPage";
@@ -13,6 +13,7 @@ const PAGES = {
   "#/market": { title: "When to book", page: MarketPage },
   "#/model": { title: "Model", page: ModelPage },
 };
+const LINKS = Object.entries(PAGES).map(([address, { title }]) => ({ address, title }));
 
 function subscribe(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -33,20 +34,16 @@ export function App() {
   return (
     <>
       <header>
-        <a className="name" href="#/">Flight Price Predictor</a>
+        <a className="name" href="#/"><Logo />Flight Price Predictor</a>
         <nav aria-label="Main">
-          {Object.entries(PAGES).map(([address, { title }]) => <a key={address} href={address} aria-current={address === hash ? "page" : undefined}>{title}</a>)}
+          {LINKS.map(({ address, title }) => (
+            <a key={address} href={address} aria-current={address === hash ? "page" : undefined}>{title}</a>
+          ))}
         </nav>
         <ThemeSwitch />
       </header>
       <main><Page /></main>
-      <footer>
-        <p>
-          Fares from <a href={report.source}>Historical Flight Prices</a> by Daniil Chuhai (Apache 2.0), collected from Google Flights between
-          May 2025 and October 2026. These are estimates, not offers. This project is not connected to Google or any airline.
-        </p>
-        <p><a href={CODE}>Code on GitHub</a></p>
-      </footer>
+      <Footer pages={LINKS} />
     </>
   );
 }

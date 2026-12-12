@@ -5,7 +5,7 @@ import { CHECKS } from "../lib/fares";
 const H = 250, LEFT = 56, RIGHT = 16, TOP = 14, BOTTOM = 46;
 const TICKS = [87, 59, 31, 14, 7, 1];
 
-export interface Line {
+interface Line {
   name: string;
   /** One value for each day in `days`. */
   values: number[];

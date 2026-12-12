@@ -22,7 +22,7 @@ The [notebook](analysis/flight_fares.ipynb) has the code, the charts and the lim
 
 ## The website
 
-- **Welcome**: the question, a 3D map of the routes, and the four main numbers.
+- **Welcome**: the question, a 3D map of Europe with planes on some of the routes, and the four main numbers.
 - **Dashboard**: choose a route and a date. See each airline's likely fare and range, how the fare changes until
   departure, other weekdays and times, and what each detail adds to the price. Enter the price you see today, and it
   says how often such a fare was higher or lower a week later.
@@ -123,7 +123,8 @@ ml/                  data, analysis functions, fare model, comparison, training
 public/fares/        what the model learned, one file per airport, written by ml/train.py
 server/              API
 src/                 website
-src/data/            findings and test results, written by ml/train.py
+src/data/            findings and test results, written by ml/train.py, and the outline of Europe
+scripts/europe.py    makes that outline from Natural Earth
 ```
 
 On every push to `main`, GitHub Actions checks everything and publishes the website to GitHub Pages. This needs
@@ -135,6 +136,8 @@ The prices are from [Historical Flight Prices](https://www.kaggle.com/datasets/d
 Chuhai (Apache 2.0), collected from Google Flights. They are not copied here; `ml/data.py` downloads them and checks
 that the file is the expected version. `public/fares/` and `src/data/` hold results calculated from them. This project
 is not connected to Google or any airline.
+
+The map on the welcome page is made from [Natural Earth](https://www.naturalearthdata.com/) (public domain).
 
 The code is under the [MIT licence](LICENSE).
 
