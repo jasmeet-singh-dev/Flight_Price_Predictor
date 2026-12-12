@@ -22,7 +22,7 @@ def week_later(check: int) -> int | None:
 
 
 def pairs(table: pd.DataFrame, model: FareModel) -> pd.DataFrame:
-    """Every fare with the fare of the same flight a week later. The model must not have seen the fares of `table`."""
+    """Every fare with the fare of the same flight a week later. The model must not have seen these fares."""
     found = []
     for check in CHECKS:
         if (later := week_later(check)) is None:

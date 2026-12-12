@@ -134,3 +134,7 @@ td { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .quarters .columns text { font-size: 17px; }
   nav { order: 3; width: 100%; }
 }
+
+@media (max-width: 30rem) {
+  .line-chart text { font-size: 15px; }
+}

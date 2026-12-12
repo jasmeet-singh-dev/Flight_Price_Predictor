@@ -21,7 +21,8 @@ CACHE = Path(__file__).parent / ".cache"
 # Days before departure on which almost every flight was checked. Less than 1% of the rows lie between them.
 CHECKS = np.array([*range(1, 9), *range(10, 32, 2), *range(31, 88, 4)])
 CHECKS.sort()
-# First and last day, as month and day: before the holidays, Christmas, between the years, New Year's Eve, the way back.
+# First and last day, as month and day: before the holidays, Christmas, between the years,
+# New Year's Eve, the way back.
 CHRISTMAS = [(1219, 1223), (1224, 1225), (1226, 1230), (1231, 1231), (101, 105)]
 NAMES = {"src": "origin", "dst": "destination", "airline_name": "airline", "flight_number": "flight"}
 COLUMNS = [*NAMES, "departure_date", "price_datetime", "departure_datetime", "price", "days_to_departure"]

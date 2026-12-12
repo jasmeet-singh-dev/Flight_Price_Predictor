@@ -2,7 +2,7 @@ import { type PointerEvent, useState } from "react";
 
 import { CHECKS } from "../lib/fares";
 
-const W = 720, H = 250, LEFT = 56, RIGHT = 16, TOP = 14, BOTTOM = 46;
+const H = 250, LEFT = 56, RIGHT = 16, TOP = 14, BOTTOM = 46;
 const TICKS = [87, 59, 31, 14, 7, 1];
 
 export interface Line {
@@ -16,6 +16,8 @@ export function LineChart({ lines, days = CHECKS, label, format, marker, zero = 
   lines: Line[]; days?: number[]; label: string; format: (value: number) => string; marker?: { days: number; text: string } | undefined; zero?: boolean;
 }) {
   const [at, setAt] = useState<number | null>(null);
+  // The drawing scales with the page. A narrower one keeps the labels readable on a phone.
+  const W = window.matchMedia?.("(max-width: 30rem)").matches ? 380 : 720;
   const top = Math.max(...lines.flatMap((l) => l.values)) * 1.05;
   const bottom = zero ? 0 : Math.min(...lines.flatMap((l) => l.values)) * 0.9;
   const step = niceStep((top - bottom) / 4);

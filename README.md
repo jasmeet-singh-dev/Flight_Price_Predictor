@@ -24,9 +24,10 @@ The [notebook](analysis/flight_fares.ipynb) has the code, the charts and the lim
 
 - **Welcome**: the question, a 3D map of the routes, and the four main numbers.
 - **Dashboard**: choose a route and a date. See each airline's likely fare and range, how the fare changes until
-  departure, other weekdays and times, and what each detail adds to the price.
+  departure, other weekdays and times, and what each detail adds to the price. Enter the price you see today, and it
+  says how often such a fare was higher or lower a week later.
 - **When to book**: how fares climb before departure, for each airline, and the effect of weekday, month and time.
-- **Model**: the test results, also by airline, and what to keep in mind.
+- **Model**: the test results of the estimates and of the advice, also by airline, and what to keep in mind.
 
 Every page has a dark and a light theme. The estimates run in the browser, from one small file per airport.
 
@@ -35,7 +36,7 @@ Every page has a dark and a light theme. The estimates run in the browser, from 
 ## The model
 
 The model in [ml/model.py](ml/model.py) starts with the typical fare of a route and adjusts it one detail at a time:
-airline, days until departure, month, weekday, time. Each adjustment is the median difference in that group, made
+airline, days until departure, Christmas season, month, weekday, time. Each adjustment is the median difference in that group, made
 smaller when the group has few prices. So every estimate comes with its reasons.
 
 I compared it with four others. All learned from prices up to January 2026 and were compared on February to April. Then
@@ -46,7 +47,7 @@ all learned from prices up to April and were tested once, on one million prices 
 | One price per airline and route | 31.5% | 30.8% | €91 |
 | Same airline, route and days ahead | 25.5% | 23.5% | €77 |
 | Linear (ridge) | 28.7% | 24.7% | €76 |
-| Gradient boosting | 22.6% | 21.3% | €78 |
+| Gradient boosting | 22.5% | 21.3% | €77 |
 | **Fare steps (used)** | 23.6% | 21.6% | €76 |
 
 Gradient boosting has a slightly smaller typical error. I use the fare steps because they explain each price and are
@@ -54,11 +55,30 @@ small enough to run in a browser.
 
 The price range should hold the real fare 80% of the time. In the test it held 84%.
 
+**Christmas.** The test period has no Christmas, so I checked this step separately, on routes whose Christmas prices the
+model had not seen: the typical error in the season fell from 32.3% to 28.6%. Other public holidays changed almost
+nothing, so they are left out.
+
+### Book or wait?
+
+[ml/advice.py](ml/advice.py) compares the price a traveller sees with the usual fare, then looks up what happened to
+such fares a week later. It says "Book now" when a higher fare was clearly more common than a lower one. On 229,190
+fares from the test period:
+
+| Answer | Share of fares | Higher a week later | Lower a week later |
+| --- | --- | --- | --- |
+| Book now | 40% | 65% | 10% |
+| No clear answer | 60% | 29% | 22% |
+
+It never recommends waiting. I tested that too: waiting when it looked better changed the price by only about 1%, and
+not always for the better.
+
 ### Limits
 
 - The prices end in October 2026. Estimates for later flights assume that fares keep their pattern.
 - Prices were collected almost daily until October 2025, then less often, and on only 16 days after April 2026.
-- The model does not know holidays, events, or how full a flight is.
+- The data has only one Christmas season, so a special year cannot be told apart from a usual one.
+- The model does not know other holidays, events, or how full a flight is.
 - Fares are for one adult in economy, one way, on direct flights, in euros, without bags.
 - The published model also learned from the prices of the test, after the test was done.
 
