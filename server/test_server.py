@@ -1,13 +1,16 @@
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from ml import data, holidays
-from server.app import CHECKS, CHRISTMAS, FARES, app, holiday_part
+from server.app import CHECKS, CHRISTMAS, FARES, airline_fare, app, holiday_part
 
 client = TestClient(app)
+REPORT = json.loads((Path(__file__).parents[1] / "src/data/report.json").read_text())
 
 
 def ask(days: int = 30, **change) -> dict:
@@ -37,6 +40,17 @@ def test_estimates_each_airline_from_cheap_to_dear():
         assert 0 < fare["low"] < fare["fare"] < fare["high"]
     prices = [fare["fare"] for fare in answer["fares"]]
     assert prices == sorted(prices)
+
+
+@pytest.mark.parametrize("example", REPORT["examples"], ids=lambda e: f"{e['origin']}-{e['destination']}")
+def test_agrees_with_the_model(example):
+    details = [example[name] for name in ("origin", "destination", "airline")]
+    holidays_around = example["holiday_here"], example["holiday_there"]
+    when = [example[name] for name in ("month", "weekday", "time")]
+    _, fare, _ = airline_fare(
+        *details, CHECKS.index(example["check"]), example["christmas"], holidays_around, *when
+    )
+    assert fare == pytest.approx(example["price"], rel=0.005)
 
 
 def test_holidays_are_the_same_as_in_the_model():

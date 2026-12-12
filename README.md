@@ -3,7 +3,7 @@
 Likely fares for 983 direct routes in Europe and the United States, and what usually happens if you wait. An analysis
 and a price model built on **20.4 million price checks** of 2 million flights, from May 2025 to October 2026.
 
-**Website: https://jasmeet-singh-1801.github.io/Flight_Price_Predictor/**
+**Website: https://jasmeet-singh-dev.github.io/Flight_Price_Predictor/**
 
 ![Dashboard with the likely fare of each airline, the price curve until departure, and the reasons for the price](docs/dashboard.png)
 
@@ -159,4 +159,4 @@ The map on the welcome page is made from [Natural Earth](https://www.naturaleart
 The code is under the [MIT licence](LICENSE).
 
 An earlier analysis used fares on five Indian routes from 2019:
-[Python_Project_DA](https://github.com/jasmeet-singh-1801/Python_Project_DA).
+[Python_Project_DA](https://github.com/jasmeet-singh-dev/Python_Project_DA).

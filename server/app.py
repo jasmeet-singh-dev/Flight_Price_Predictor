@@ -39,6 +39,25 @@ def holiday_part(airport: str, day: date) -> int:
     return 3 if any(-3 <= days < 0 for days in ahead) else 0
 
 
+def airline_fare(
+    origin: str, destination: str, airline: str, check: int, christmas: int, holidays: tuple[int, int],
+    month: int, weekday: int, time: int | None,
+) -> tuple[float, float, float] | None:  # fmt: skip
+    """Low end, likely fare and high end. None if the airline does not fly then. `check` is a place in CHECKS."""
+    service = FARES[origin][destination][airline]
+    by_weekday = service["weekday"][weekday]
+    by_time = 0 if time is None else service["time"][time]
+    if by_weekday is None or by_time is None:
+        return None
+    log = service["base"] + service["days"][check] + service["christmas"][christmas] + service["month"][month - 1]
+    log += HOLIDAYS["effects"][holidays[0]][holidays[1]]
+    log += by_weekday + FILES[origin]["airlines"][airline]["weekday_days"][weekday][check]
+    if time is not None:
+        log += by_time + service["weekday_time"][weekday][time]
+    low, fare, high = (round(math.exp((log + side * service["spread"]) / 1000), 2) for side in (-1, 0, 1))
+    return low, fare, high
+
+
 @app.get("/api/routes")
 def routes() -> dict[str, list[str]]:
     """The destinations from each airport, as IATA codes."""
@@ -64,21 +83,16 @@ def estimate(
     check = min(range(len(CHECKS)), key=lambda i: abs(CHECKS[i] - ahead))
     day = departs.month * 100 + departs.day
     christmas = next((i for i, (first, last) in enumerate(CHRISTMAS, 1) if first <= day <= last), 0)
-    holidays = HOLIDAYS["effects"][holiday_part(origin, departs)][holiday_part(destination, departs)]
+    holidays = holiday_part(origin, departs), holiday_part(destination, departs)
+    time = None if hour is None else hour // 3
     fares = []
-    for airline, service in airlines.items():
-        day_of_week = departs.weekday()
-        weekday = service["weekday"][day_of_week]
-        time = 0 if hour is None else service["time"][hour // 3]
-        if weekday is None or time is None:
-            continue  # It does not fly then.
-        weekday += FILES[origin]["airlines"][airline]["weekday_days"][day_of_week][check]
-        if hour is not None:
-            time += service["weekday_time"][day_of_week][hour // 3]
-        season = service["christmas"][christmas] + holidays + service["month"][departs.month - 1]
-        log = service["base"] + service["days"][check] + season + weekday + time
-        low, fare, high = (round(math.exp((log + side * service["spread"]) / 1000), 2) for side in (-1, 0, 1))
-        fares.append({"airline": airline, "fare": fare, "low": low, "high": high})
+    for airline in airlines:
+        found = airline_fare(
+            origin, destination, airline, check, christmas, holidays, departs.month, departs.weekday(), time
+        )
+        if found:
+            low, fare, high = found
+            fares.append({"airline": airline, "fare": fare, "low": low, "high": high})
     return {"days_ahead": ahead, "currency": "EUR", "fares": sorted(fares, key=lambda f: f["fare"])}
 
 

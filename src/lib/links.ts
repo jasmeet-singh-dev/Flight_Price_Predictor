@@ -1,1 +1,1 @@
-export const CODE = "https://github.com/jasmeet-singh-1801/Flight_Price_Predictor";
+export const CODE = "https://github.com/jasmeet-singh-dev/Flight_Price_Predictor";
